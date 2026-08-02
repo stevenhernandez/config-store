@@ -13,6 +13,18 @@ spring:
   h2:
     console:
       enabled: true
+  ai:
+    mcp:
+      server:
+        # Streamable-HTTP rather than SSE: SSE is deprecated as of Spring AI 2.0.
+        protocol: STREAMABLE
+        type: SYNC
+        name: config-store
+        version: 1.0.0
+        instructions: >
+          Read and update application configuration entries and feature flags.
+          Call list_config_entries or list_feature_flags first — the set_ tools only
+          update keys that already exist and will not create new ones.
 
 configstore:
   storage:
