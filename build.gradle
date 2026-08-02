@@ -1,15 +1,22 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.3.5'
-    id 'io.spring.dependency-management' version '1.1.6'
+    id 'org.springframework.boot' version '4.1.0'
+    id 'io.spring.dependency-management' version '1.1.7'
 }
 
 group = 'com.feanor114'
 version = '1.0.0-SNAPSHOT'
 
+// Boot 4.1 / Framework 7 is the floor for Spring AI 2.0, which supplies the MCP
+// server. Matching notification-service keeps one MCP stack across both services
+// rather than pinning this one to the older Spring AI 1.0 line.
+//
+// Toolchain moved 21 → 25 to match notification-service; 21 is not installed on
+// this machine, so pinning it here just fails the build with no toolchain to find.
 java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
 }
 
 repositories {
@@ -25,7 +32,15 @@ dependencies {
 
     runtimeOnly 'com.h2database:h2'
 
+    // ── MCP server (Spring AI) ────────────────────────────────────────────
+    implementation platform('org.springframework.ai:spring-ai-bom:2.0.0')
+    implementation 'org.springframework.ai:spring-ai-starter-mcp-server-webmvc'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // Boot 4 split the test slices out of spring-boot-test-autoconfigure. @WebMvcTest
+    // and @AutoConfigureMockMvc now live in spring-boot-webmvc-test-autoconfigure,
+    // which starter-test no longer drags in — it has to be asked for explicitly.
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.assertj:assertj-core'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
