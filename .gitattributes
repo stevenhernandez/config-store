@@ -1,0 +1,39 @@
+# Normalise line endings in the repository.
+#
+# Without this, files committed from Windows land in the index with CRLF, and any
+# Linux or CI checkout then shows a whole-file diff on files nobody edited. Storing
+# LF in the index and letting Git convert on checkout keeps the history honest.
+* text=auto eol=lf
+
+# The Gradle wrapper is the exception that actually breaks things. The shell script
+# must stay LF or it will not execute on Linux/macOS; the batch file must stay CRLF
+# or cmd.exe mis-parses it.
+gradlew         text eol=lf
+gradlew.bat     text eol=crlf
+*.sh            text eol=lf
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+
+# Source and config — declared explicitly so intent survives even if text=auto's
+# content sniffing ever guesses wrong on a file with unusual bytes.
+*.java          text
+*.gradle        text
+*.kts           text
+*.xml           text
+*.yml           text
+*.yaml          text
+*.json          text
+*.md            text
+*.properties    text
+*.sql           text
+
+# Binary — never convert, never diff as text.
+*.jar           binary
+*.pem           binary
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.gif           binary
+*.ico           binary
+*.pdf           binary
+*.zip           binary
