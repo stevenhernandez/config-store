@@ -24,11 +24,11 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * via HttpClient is fine; a browser's {@code EventSource} cannot set custom headers at
  * all, so any browser-based subscriber will need a proxy that injects it.</p>
  *
- * <p><b>H2 console.</b> {@code spring.h2.console.enabled} is still true, but the
- * console is a browser UI and so cannot send the header either — it is now effectively
- * unreachable rather than, as before, an unauthenticated database shell on a service
- * holding production configuration. Turning it off outright is the better end state;
- * that is left as a deliberate choice rather than folded into an auth change.</p>
+ * <p><b>H2 console.</b> Disabled outright in application.yml rather than left to this
+ * filter chain to guard. It was a browser UI and so could not send the header anyway,
+ * but a path that is not registered cannot be reached by a future misconfiguration of
+ * the rules below, and a database shell over tables holding other services'
+ * credentials is not worth keeping for the convenience.</p>
  */
 @Configuration
 public class SecurityConfig {
@@ -58,9 +58,9 @@ public class SecurityConfig {
             .httpBasic(b -> b.disable())
             .formLogin(f -> f.disable())
             .logout(l -> l.disable())
-            // Covers /api/**, the MCP endpoint at /mcp, and the H2 console alike. The
-            // MCP tools call the same services the controllers do, so leaving /mcp open
-            // would reopen everything this closes, one indirection along.
+            // Covers /api/** and the MCP endpoint at /mcp alike. The MCP tools call the
+            // same services the controllers do, so leaving /mcp open would reopen
+            // everything this closes, one indirection along.
             .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
             // 401 with no WWW-Authenticate challenge: this is a machine API, and a
             // browser popping a login box for it helps nobody.

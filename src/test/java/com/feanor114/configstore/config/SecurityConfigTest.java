@@ -79,10 +79,16 @@ class SecurityConfigTest {
     }
 
     @Test
-    void h2Console_withoutKey_is401() throws Exception {
-        // Previously an unauthenticated database shell on a service holding production
-        // configuration.
-        mvc.perform(get("/h2-console")).andExpect(status().isUnauthorized());
+    void h2Console_isNotRegisteredAtAll() throws Exception {
+        // Previously an unauthenticated database shell on a service whose tables hold
+        // other services' credentials. Asserting 401 here would pass whether the
+        // console were disabled or merely guarded, because the filter chain rejects
+        // before routing. Authenticating first and expecting 404 is what distinguishes
+        // the two: with a valid key, there is nothing there to serve.
+        mvc.perform(get("/h2-console").header(ApiKeyAuthFilter.HEADER, KEY))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/h2-console/").header(ApiKeyAuthFilter.HEADER, KEY))
+                .andExpect(status().isNotFound());
     }
 
     // ── Credential handling ────────────────────────────────────────────────

@@ -62,7 +62,7 @@ Content-Type: application/json
 ## Authentication
 
 Every endpoint requires a shared secret in the `X-API-Key` header — the REST API, the
-SSE stream, the MCP endpoint and the H2 console alike. There are no public paths.
+SSE stream and the MCP endpoint alike. There are no public paths.
 
 Set it via `CONFIGSTORE_API_KEY`. **The service will not start without one**, which is
 deliberate: a blank key would leave every path answering 401, and that reads as a
@@ -72,13 +72,14 @@ credential bug rather than an unset variable.
 export CONFIGSTORE_API_KEY="$(openssl rand -hex 32)"
 ```
 
-Two consequences worth knowing:
+One consequence worth knowing: **browser `EventSource` cannot set custom headers**, so
+a browser-based subscriber to `/api/events` needs a proxy that injects the key. Java
+clients using `HttpClient` are unaffected.
 
-- **Browser `EventSource` cannot set custom headers**, so a browser-based subscriber to
-  `/api/events` needs a proxy that injects the key.
-- **The H2 console is a browser UI** and cannot send the header either, so it is now
-  effectively unreachable. Setting `spring.h2.console.enabled=false` is the better end
-  state; it is left as your call rather than folded into the auth change.
+The H2 console is disabled (`spring.h2.console.enabled: false`). It was a browser UI
+and so could not send the header anyway, but "not registered" is a stronger guarantee
+than "unreachable" and does not depend on the filter chain staying as it is. Use the
+REST API to inspect stored values.
 
 The key is a shared secret: it gives no per-caller attribution, and rotating it means a
 restart. That is the trade for needing no identity provider.

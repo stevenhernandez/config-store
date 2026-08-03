@@ -12,7 +12,12 @@ spring:
     show-sql: false
   h2:
     console:
-      enabled: true
+      # Off. It is a browser UI, so it cannot send X-API-Key and was already unusable
+      # once authentication landed — but "unreachable" and "not registered" are
+      # different guarantees, and the second does not depend on the filter chain
+      # staying exactly as it is today. Nothing needs a database shell on a service
+      # whose tables hold other services' credentials; use the REST API.
+      enabled: false
   ai:
     mcp:
       server:
