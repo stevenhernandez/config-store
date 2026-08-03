@@ -1,5 +1,6 @@
 package com.feanor114.configstore.integration;
 
+import com.feanor114.configstore.config.ApiKeyAuthFilter;
 import com.feanor114.configstore.model.ConfigEntry;
 import com.feanor114.configstore.model.ConfigEntry.ValueType;
 import com.feanor114.configstore.model.FeatureFlag;
@@ -7,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -17,11 +21,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Full-stack integration tests using the default IN_MEMORY backend.
  * Verifies REST → Service → Storage round-trips without any mocking.
  */
-@SpringBootTest(properties = "configstore.webhooks.allowed-hosts=localhost")
+@SpringBootTest(properties = {
+        "configstore.webhooks.allowed-hosts=localhost",
+        "configstore.security.api-key=" + ConfigStoreIntegrationTest.API_KEY
+})
 @AutoConfigureMockMvc
 class ConfigStoreIntegrationTest {
 
+    static final String API_KEY = "integration-test-key";
+
     @Autowired MockMvc mvc;
+
+    /**
+     * Puts the key on every request in this class. @AutoConfigureMockMvc already
+     * applies the real filter chain once Spring Security is on the classpath, so
+     * without this every test here would 401. These tests are about behaviour;
+     * SecurityConfigTest covers the credential itself.
+     */
+    @TestConfiguration
+    static class ApiKeyOnEveryRequest {
+        @Bean
+        MockMvcBuilderCustomizer withApiKey() {
+            return builder -> builder.defaultRequest(
+                    get("/").header(ApiKeyAuthFilter.HEADER, API_KEY));
+        }
+    }
 
     // ── Feature flag round-trip ────────────────────────────────────────────
 

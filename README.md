@@ -59,6 +59,32 @@ Content-Type: application/json
 
 ---
 
+## Authentication
+
+Every endpoint requires a shared secret in the `X-API-Key` header — the REST API, the
+SSE stream, the MCP endpoint and the H2 console alike. There are no public paths.
+
+Set it via `CONFIGSTORE_API_KEY`. **The service will not start without one**, which is
+deliberate: a blank key would leave every path answering 401, and that reads as a
+credential bug rather than an unset variable.
+
+```bash
+export CONFIGSTORE_API_KEY="$(openssl rand -hex 32)"
+```
+
+Two consequences worth knowing:
+
+- **Browser `EventSource` cannot set custom headers**, so a browser-based subscriber to
+  `/api/events` needs a proxy that injects the key.
+- **The H2 console is a browser UI** and cannot send the header either, so it is now
+  effectively unreachable. Setting `spring.h2.console.enabled=false` is the better end
+  state; it is left as your call rather than folded into the auth change.
+
+The key is a shared secret: it gives no per-caller attribution, and rotating it means a
+restart. That is the trade for needing no identity provider.
+
+---
+
 ### Config entries
 
 ```
@@ -73,6 +99,7 @@ DELETE /api/config/{key}              delete an entry
 ```http
 PUT /api/config/payments.timeout-ms
 Content-Type: application/json
+X-API-Key: <your key>
 
 {"value": "5000", "valueType": "INTEGER", "description": "HTTP timeout in ms"}
 ```
@@ -88,7 +115,7 @@ GET /api/events          (text/event-stream)
 ```
 
 ```bash
-curl -N http://localhost:8080/api/events
+curl -N -H "X-API-Key: $CONFIGSTORE_API_KEY" http://localhost:8080/api/events
 ```
 
 Each event is a JSON object:
@@ -170,7 +197,8 @@ spring:
 `ConfigStoreClient` is a standalone Java class (no Spring dependency) you can drop into any JVM service:
 
 ```java
-ConfigStoreClient client = new ConfigStoreClient("http://config-store:8080");
+ConfigStoreClient client = new ConfigStoreClient(
+        "http://config-store:8080", System.getenv("CONFIGSTORE_API_KEY"));
 
 // Feature flag check
 boolean enabled = client.isFlagEnabled("dark-mode");   // false if flag doesn't exist

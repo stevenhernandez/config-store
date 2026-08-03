@@ -27,6 +27,11 @@ spring:
           update keys that already exist and will not create new ones.
 
 configstore:
+  security:
+    # Shared secret required in the X-API-Key header on every request. No default: the
+    # service refuses to start without it, because a blank key would make every path
+    # answer 401 and look like a credential bug rather than a missing variable.
+    api-key: ${CONFIGSTORE_API_KEY:}
   storage:
     # Options: IN_MEMORY, FILE, DATABASE
     type: IN_MEMORY

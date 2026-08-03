@@ -24,7 +24,8 @@ import java.util.Optional;
  * create one per base URL and reuse it.</p>
  *
  * <pre>{@code
- * ConfigStoreClient client = new ConfigStoreClient("http://config-store:8080");
+ * ConfigStoreClient client = new ConfigStoreClient(
+ *         "http://config-store:8080", System.getenv("CONFIGSTORE_API_KEY"));
  *
  * // Feature flag check
  * boolean darkMode = client.isFlagEnabled("dark-mode");
@@ -35,19 +36,35 @@ import java.util.Optional;
  */
 public class ConfigStoreClient {
 
+    /** Must match ApiKeyAuthFilter.HEADER on the server. */
+    private static final String API_KEY_HEADER = "X-API-Key";
+
     private static final TypeReference<List<FeatureFlag>> FLAG_LIST_TYPE   = new TypeReference<>() {};
     private static final TypeReference<List<ConfigEntry>> CONFIG_LIST_TYPE = new TypeReference<>() {};
 
     private final String     baseUrl;
+    private final String     apiKey;
     private final HttpClient http;
     private final ObjectMapper mapper;
 
-    public ConfigStoreClient(String baseUrl) {
-        this(baseUrl, Duration.ofSeconds(5));
+    /**
+     * @param apiKey the store's shared secret, sent as X-API-Key on every request.
+     *               Required — the server answers 401 to everything without it, so
+     *               there is no useful client that lacks one.
+     */
+    public ConfigStoreClient(String baseUrl, String apiKey) {
+        this(baseUrl, apiKey, Duration.ofSeconds(5));
     }
 
-    public ConfigStoreClient(String baseUrl, Duration timeout) {
+    public ConfigStoreClient(String baseUrl, String apiKey, Duration timeout) {
+        if (apiKey == null || apiKey.isBlank()) {
+            // Failing here beats a client that constructs cleanly and then throws
+            // "HTTP 401" from every call site with no hint as to why.
+            throw new IllegalArgumentException(
+                    "apiKey is required — the config store rejects unauthenticated requests");
+        }
         this.baseUrl = baseUrl.replaceAll("/$", "");
+        this.apiKey  = apiKey;
         this.http    = HttpClient.newBuilder().connectTimeout(timeout).build();
         this.mapper  = new ObjectMapper().registerModule(new JavaTimeModule());
     }
@@ -107,6 +124,7 @@ public class ConfigStoreClient {
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + path))
+                    .header(API_KEY_HEADER, apiKey)
                     .GET()
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -127,6 +145,7 @@ public class ConfigStoreClient {
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + path))
+                    .header(API_KEY_HEADER, apiKey)
                     .GET()
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -147,6 +166,7 @@ public class ConfigStoreClient {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + path))
                     .header("Content-Type", "application/json")
+                    .header(API_KEY_HEADER, apiKey)
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
             http.send(req, HttpResponse.BodyHandlers.discarding());
