@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Full-stack integration tests using the default IN_MEMORY backend.
  * Verifies REST → Service → Storage round-trips without any mocking.
  */
-@SpringBootTest
+@SpringBootTest(properties = "configstore.webhooks.allowed-hosts=localhost")
 @AutoConfigureMockMvc
 class ConfigStoreIntegrationTest {
 
@@ -98,6 +98,10 @@ class ConfigStoreIntegrationTest {
 
     @Test
     void webhook_registerAndRemove() throws Exception {
+        // Loopback is refused by default; the class-level allowed-hosts property opts
+        // localhost back in, which is what a real deployment does for its own sibling
+        // services. Without that property this registration would 400 — see
+        // webhook_registerToInternalAddress_isRejected below.
         String url = "http://localhost:9999/hook";
 
         mvc.perform(post("/api/webhooks")
@@ -114,6 +118,32 @@ class ConfigStoreIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"url\":\"" + url + "\"}"))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void webhook_registerToInternalAddress_isRejected() throws Exception {
+        // Webhook registration is open and delivers config values, so an unfiltered
+        // URL is both an SSRF primitive and an exfiltration channel. 169.254.169.254
+        // is the cloud metadata endpoint — the highest-value target of the two.
+        mvc.perform(post("/api/webhooks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"http://169.254.169.254/latest/meta-data/\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("rejected"));
+
+        mvc.perform(get("/api/webhooks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@ == 'http://169.254.169.254/latest/meta-data/')]")
+                        .doesNotExist());
+    }
+
+    @Test
+    void webhook_registerNonHttpScheme_isRejected() throws Exception {
+        mvc.perform(post("/api/webhooks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"file:///etc/passwd\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("rejected"));
     }
 
     // ── 404 edge cases ─────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 package com.feanor114.configstore.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.feanor114.configstore.model.ChangeEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,10 +35,28 @@ public class ChangeNotificationService {
 
     private final List<SseEmitter>        emitters = new CopyOnWriteArrayList<>();
     private final Set<String>             webhooks = ConcurrentHashMap.newKeySet();
-    private final ObjectMapper            mapper   = new ObjectMapper();
+    /**
+     * JavaTimeModule is not optional here. Both ConfigEntry and FeatureFlag carry an
+     * {@code Instant updatedAt}, and a bare ObjectMapper throws on java.time types
+     * rather than serializing them — which the catch in {@link #toJson} then turned
+     * into "{}". Between that and the null-payload bug it fixes alongside, every event
+     * this service published was an empty object. Boot registers the module on the
+     * context's ObjectMapper, but this one is constructed by hand and so misses it.
+     */
+    private final ObjectMapper            mapper   = new ObjectMapper()
+            .registerModule(new JavaTimeModule());
     private final HttpClient              http     = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
+            // Never follow redirects: a permitted URL that 302s to 169.254.169.254
+            // would otherwise walk straight past WebhookUrlPolicy.
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
+
+    private final WebhookUrlPolicy urlPolicy;
+
+    public ChangeNotificationService(WebhookUrlPolicy urlPolicy) {
+        this.urlPolicy = urlPolicy;
+    }
 
     // ── SSE ────────────────────────────────────────────────────────────────
 
@@ -55,7 +75,15 @@ public class ChangeNotificationService {
 
     // ── Webhooks ───────────────────────────────────────────────────────────
 
-    public boolean registerWebhook(String url) { return webhooks.add(url); }
+    /**
+     * @throws IllegalArgumentException if the URL is one this service will not call;
+     *         see {@link WebhookUrlPolicy}. Rejecting at registration gives the caller
+     *         a usable error instead of a webhook that silently never fires.
+     */
+    public boolean registerWebhook(String url) {
+        urlPolicy.check(url);
+        return webhooks.add(url);
+    }
 
     public boolean removeWebhook(String url) { return webhooks.remove(url); }
 
@@ -85,6 +113,10 @@ public class ChangeNotificationService {
         if (webhooks.isEmpty()) return;
         String json = toJson(event);
         for (String url : webhooks) {
+            // Re-checked per delivery, not just at registration: a host that resolved
+            // to a public address when it was registered can resolve somewhere else
+            // by the time we actually send.
+            if (!urlPolicy.isAllowed(url)) continue;
             try {
                 HttpRequest req = HttpRequest.newBuilder()
                         .uri(URI.create(url))
@@ -103,16 +135,25 @@ public class ChangeNotificationService {
         }
     }
 
+    /**
+     * DELETED events carry a null payload — there is no entity left to describe. That
+     * makes {@link Map#of} the wrong builder here: it throws NPE on null values, and
+     * the catch below turned every deletion into a literal "{}", so subscribers were
+     * told something changed but never what. LinkedHashMap accepts the null and
+     * preserves field order for readability on the wire.
+     */
     private String toJson(ChangeEvent event) {
         try {
-            return mapper.writeValueAsString(Map.of(
-                    "type",       event.type().name(),
-                    "kind",       event.kind().name(),
-                    "key",        event.key(),
-                    "payload",    event.payload(),
-                    "occurredAt", event.occurredAt().toString()
-            ));
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("type",       event.type().name());
+            body.put("kind",       event.kind().name());
+            body.put("key",        event.key());
+            body.put("payload",    event.payload());
+            body.put("occurredAt", event.occurredAt().toString());
+            return mapper.writeValueAsString(body);
         } catch (Exception e) {
+            log.warn("Could not serialize change event for {} {}: {}",
+                    event.kind(), event.key(), e.getMessage());
             return "{}";
         }
     }

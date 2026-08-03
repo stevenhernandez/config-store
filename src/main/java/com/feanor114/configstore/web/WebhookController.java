@@ -39,7 +39,17 @@ public class WebhookController {
             @RequestBody Map<String, String> body) {
         String url = body.get("url");
         if (url == null || url.isBlank()) return ResponseEntity.badRequest().build();
-        boolean added = notifications.registerWebhook(url);
+
+        boolean added;
+        try {
+            added = notifications.registerWebhook(url);
+        } catch (IllegalArgumentException e) {
+            // The URL is one this service refuses to call. The reason is safe to echo —
+            // WebhookUrlPolicy names the rule, not what the host resolved to.
+            return ResponseEntity.badRequest()
+                    .body(Map.of("url", url, "status", "rejected", "reason", e.getMessage()));
+        }
+
         return added
                 ? ResponseEntity.status(201).body(Map.of("url", url, "status", "registered"))
                 : ResponseEntity.ok(Map.of("url", url, "status", "already_registered"));
